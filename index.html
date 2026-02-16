@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Privacy Shield X</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exif-js/2.3.0/exif.min.js"></script>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<style>
+body{
+    margin:0;
+    padding-top:100px; /* مساحة للشعار */
+    background:linear-gradient(135deg,#0f172a,#111827);
+    font-family:Arial;
+    color:white;
+    text-align:center;
+}
+
+h1{
+    margin-top:0;
+}
+
+.container{
+    max-width:1100px;
+    margin:auto;
+    padding:20px;
+}
+
+.drop-zone{
+    border:2px dashed #6366f1;
+    padding:50px;
+    border-radius:30px;
+    background:#1e293b;
+    cursor:pointer;
+}
+
+.flex{
+    display:flex;
+    flex-wrap:wrap;
+    gap:25px;
+    justify-content:center;
+    margin-top:25px
+}
+
+.card{
+    background:#1e293b;
+    padding:20px;
+    border-radius:25px;
+    min-width:250px;
+}
+
+.danger{border:2px solid #ef4444}
+.warning{border:2px solid #facc15}
+.safe{border:2px solid #22c55e}
+
+button{
+    padding:10px 25px;
+    border:none;
+    border-radius:30px;
+    background:#6366f1;
+    color:white;
+    cursor:pointer;
+    margin:10px;
+}
+
+img{
+    max-width:100%;
+    border-radius:25px;
+    margin-top:15px
+}
+
+#map{
+    height:300px;
+    border-radius:20px;
+    margin-top:20px
+}
+
+#scoreCircle{
+    width:150px;
+    height:150px;
+    border-radius:50%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:20px;
+    font-weight:bold;
+    margin:20px auto;
+}
+
+/* ===== R9-4490 Logo ===== */
+.watermark{
+    position:fixed;
+    top:25px;
+    left:50%;
+    transform:translateX(-50%);
+    z-index:9999;
+    pointer-events:none;
+}
+
+.logo{
+    font-size:34px;
+    font-weight:900;
+    letter-spacing:6px;
+    color:rgba(99,102,241,0.35);
+    text-transform:uppercase;
+    text-shadow:0 0 25px rgba(99,102,241,0.6);
+}
+</style>
+</head>
+<body>
+
+<div class="watermark">
+    <div class="logo">R9-4490</div>
+</div>
+
+<h1>🔐 Image Privacy Shield X</h1>
+
+<div class="container">
+
+<div class="drop-zone" id="dropZone">
+اسحب الصورة هنا أو اضغط للاختيار
+<input type="file" id="fileInput" hidden accept="image/*">
+</div>
+
+<div id="analysis" style="display:none;">
+
+<div id="scoreCircle"></div>
+
+<div class="flex">
+<div>
+<h3>الأصلية</h3>
+<img id="originalImg">
+</div>
+<div>
+<h3>بعد التنظيف</h3>
+<img id="cleanImg">
+</div>
+</div>
+
+<button id="cleanBtn">تنظيف الصورة</button>
+<a id="downloadLink" style="display:none;">
+<button>تحميل النسخة النظيفة</button>
+</a>
+
+<div class="flex" id="metadataContainer"></div>
+
+<div id="map"></div>
+
+</div>
+</div>
+
+<script>
+
+/* لم يتم تعديل أي منطق */
+let metadata={};
+let map;
+
+const dropZone=document.getElementById("dropZone");
+const fileInput=document.getElementById("fileInput");
+const originalImg=document.getElementById("originalImg");
+const cleanImg=document.getElementById("cleanImg");
+const metadataContainer=document.getElementById("metadataContainer");
+const scoreCircle=document.getElementById("scoreCircle");
+const analysis=document.getElementById("analysis");
+
+dropZone.onclick=()=>fileInput.click();
+fileInput.onchange=()=>handleFile(fileInput.files[0]);
+
+function handleFile(file){
+    const reader=new FileReader();
+    reader.onload=function(e){
+        originalImg.onload=function(){
+            analysis.style.display="block";
+
+            EXIF.getData(originalImg,function(){
+                metadata=EXIF.getAllTags(this)||{};
+                analyzeMetadata();
+            });
+        };
+        originalImg.src=e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+function analyzeMetadata(){
+    metadataContainer.innerHTML="";
+    let score=100;
+    let gpsLat, gpsLng;
+
+    for(let key in metadata){
+        let card=document.createElement("div");
+        card.className="card";
+
+        let lower=key.toLowerCase();
+
+        if(lower.includes("gps")){
+            card.classList.add("danger");
+            score-=40;
+            gpsLat=metadata["GPSLatitude"];
+            gpsLng=metadata["GPSLongitude"];
+        }else if(lower.includes("date")){
+            card.classList.add("warning");
+            score-=15;
+        }else if(lower.includes("model")||lower.includes("make")){
+            card.classList.add("warning");
+            score-=20;
+        }else{
+            card.classList.add("safe");
+        }
+
+        card.innerHTML=`<strong>${key}</strong><br>${metadata[key]}`;
+        metadataContainer.appendChild(card);
+    }
+
+    if(score<0) score=0;
+
+    updateScore(score);
+
+    if(gpsLat && gpsLng){
+        showMap(gpsLat,gpsLng);
+    }
+}
+
+function updateScore(score){
+    scoreCircle.innerText="Security Score\n"+score+"/100";
+
+    if(score>75){
+        scoreCircle.style.background="#22c55e";
+    }else if(score>40){
+        scoreCircle.style.background="#facc15";
+        scoreCircle.style.color="black";
+    }else{
+        scoreCircle.style.background="#ef4444";
+    }
+}
+
+function convertDMSToDD(dms, ref){
+    let dd=dms[0]+dms[1]/60+dms[2]/3600;
+    if(ref==="S"||ref==="W") dd*=-1;
+    return dd;
+}
+
+function showMap(lat,lng){
+    if(map) map.remove();
+
+    const latitude=convertDMSToDD(lat,metadata["GPSLatitudeRef"]);
+    const longitude=convertDMSToDD(lng,metadata["GPSLongitudeRef"]);
+
+    map=L.map('map').setView([latitude,longitude],13);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+        attribution:'© OpenStreetMap'
+    }).addTo(map);
+
+    L.marker([latitude,longitude]).addTo(map)
+    .bindPopup("موقع التقاط الصورة")
+    .openPopup();
+}
+
+document.getElementById("cleanBtn").onclick=function(){
+    const canvas=document.createElement("canvas");
+    const ctx=canvas.getContext("2d");
+    canvas.width=originalImg.naturalWidth;
+    canvas.height=originalImg.naturalHeight;
+    ctx.drawImage(originalImg,0,0);
+
+    canvas.toBlob(blob=>{
+        const url=URL.createObjectURL(blob);
+        cleanImg.src=url;
+        document.getElementById("downloadLink").href=url;
+        document.getElementById("downloadLink").style.display="inline-block";
+    },"image/jpeg",1.0);
+};
+
+</script>
+</body>
+</html>
